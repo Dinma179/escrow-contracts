@@ -26,6 +26,18 @@ fn bump_restores_the_instance_ttl_after_ledger_advance() {
     });
 }
 
+/// #347: shared assertion for contract errors with a readable failure message.
+macro_rules! assert_err {
+    ($result:expr, $expected:expr) => {
+        assert_eq!(
+            $result,
+            Err(Ok($expected)),
+            "expected contract error {:?}",
+            $expected
+        )
+    };
+}
+
 const AMOUNT: i128 = 1_000_000;
 const START_TS: u64 = 1_000_000;
 const DEADLINE: u64 = START_TS + 10_000;
@@ -293,13 +305,13 @@ fn entry_points_error_before_init() {
     let client = EscrowContractClient::new(&env, &env.register(EscrowContract, ()));
     let who = Address::generate(&env);
 
-    assert_eq!(client.try_fund(), Err(Ok(Error::NotInitialized)));
-    assert_eq!(client.try_cancel(), Err(Ok(Error::NotInitialized)));
-    assert_eq!(client.try_release(&who), Err(Ok(Error::NotInitialized)));
-    assert_eq!(client.try_refund(&who), Err(Ok(Error::NotInitialized)));
-    assert_eq!(client.try_dispute(&who), Err(Ok(Error::NotInitialized)));
-    assert_eq!(client.try_resolve(&5_000), Err(Ok(Error::NotInitialized)));
-    assert_eq!(client.try_state(), Err(Ok(Error::NotInitialized)));
+    assert_err!(client.try_fund(), Error::NotInitialized);
+    assert_err!(client.try_cancel(), Error::NotInitialized);
+    assert_err!(client.try_release(&who), Error::NotInitialized);
+    assert_err!(client.try_refund(&who), Error::NotInitialized);
+    assert_err!(client.try_dispute(&who), Error::NotInitialized);
+    assert_err!(client.try_resolve(&5_000), Error::NotInitialized);
+    assert_err!(client.try_state(), Error::NotInitialized);
 }
 
 #[test]
@@ -839,10 +851,7 @@ fn resolve_splits_between_the_parties() {
 #[test]
 fn resolve_requires_a_dispute() {
     let f = Fixture::funded(true);
-    assert_eq!(
-        f.client.try_resolve(&5_000),
-        Err(Ok(Error::EscrowNotDisputed))
-    );
+    assert_err!(f.client.try_resolve(&5_000), Error::EscrowNotDisputed);
 }
 
 #[test]
@@ -1164,4 +1173,27 @@ fn release_requires_callers_authorization() {
     // Clear auths so require_auth bites.
     f.env.set_auths(&[]);
     f.client.release(&f.depositor);
+}
+
+#[test]
+fn one_winner_split_matches_release_at_zero_and_full_bps() {
+    // #302: a 10_000 bps split pays the same as `release`; a 0 bps split
+    // returns everything to the depositor. Compare balances and final state.
+    for split_bps in [0u32, 10_000u32] {
+        let f = Fixture::funded(true);
+        f.client.dispute(&f.beneficiary);
+        f.client.resolve(&split_bps);
+
+        let beneficiary_balance = f.token.balance(&f.beneficiary);
+        let depositor_balance = f.token.balance(&f.depositor);
+        assert_eq!(f.escrow_balance(), 0);
+        assert_eq!(f.client.state(), State::Resolved);
+        assert_eq!(beneficiary_balance + depositor_balance, AMOUNT);
+
+        if split_bps == 10_000 {
+            assert_eq!(beneficiary_balance, AMOUNT);
+        } else {
+            assert_eq!(depositor_balance, AMOUNT);
+        }
+    }
 }

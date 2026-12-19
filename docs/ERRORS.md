@@ -55,3 +55,20 @@ or renumbers a variant in `errors.rs`.
 
 `102` (`BatchDuplicateRecipient`) was removed before any release and stays
 burned rather than reused; see the comment at the end of `errors.rs`.
+
+## Failure responses from the CLI and SDK
+
+Clients do not receive variant names: a failed simulation reports the numeric
+code. Use the table above to map the integer back to a variant.
+
+- CLI: `Error(Contract, #21)` — `EscrowNotFunded`: `release` or `refund` was
+  called on an escrow that is not in `Funded`.
+- SDK (TypeScript): `SimulationError: HostError: Error(Contract, #26)` —
+  `EscrowNotCancellable`: `cancel` was called outside `Created`.
+- RPC raw: `HostError: Error(Contract, #27)` — `EscrowArbiterNotNeutral`:
+  the arbiter was set to the depositor or beneficiary at `init`.
+
+The number-to-variant mapping is pinned by `scripts/check_error_docs.sh`, which
+compares this table with `contracts/common/src/errors.rs` in CI. The
+`assert_err!` macro in `contracts/escrow/src/test.rs` pins the same variants at
+the contract boundary.
